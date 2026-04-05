@@ -1,0 +1,464 @@
+-- ShieldTracker: Force Reactive Disk durability tracker for Turtle WoW (1.12)
+
+-- Saved variables (per character)
+ShieldTracker_Settings = ShieldTracker_Settings or {}
+
+-- Locals
+local ST = {}
+ST.currentDur = 0
+ST.maxDur = 0
+ST.testMode = false
+ST.testDur = 47
+ST.testMax = 50
+ST.locked = true
+ST.FRD_NAME = "Force Reactive Disk"
+ST.SHIELD_SLOT = 17 -- off-hand/shield
+
+local defaults = {
+    warnThreshold = 10,
+    locked = false,
+    scale = 1.0,
+    posX = nil,
+    posY = nil,
+}
+
+---------------------------------------------------------------------------
+-- Tooltip scanner
+---------------------------------------------------------------------------
+local scanTooltip
+
+local function CreateScanTooltip()
+    if scanTooltip then return end
+    scanTooltip = CreateFrame("GameTooltip", "ShieldTrackerScanTooltip", nil, "GameTooltipTemplate")
+    scanTooltip:SetOwner(WorldFrame, "ANCHOR_NONE")
+end
+
+local function ScanDurability()
+    if ST.testMode then
+        return ST.testDur, ST.testMax
+    end
+
+    CreateScanTooltip()
+    scanTooltip:ClearLines()
+    scanTooltip:SetInventoryItem("player", ST.SHIELD_SLOT)
+
+    local regions = { scanTooltip:GetRegions() }
+    for _, region in ipairs(regions) do
+        if region.GetText then
+            local text = region:GetText()
+            if text then
+                local cur, mx = string.find(text, "Durability (%d+) / (%d+)")
+                if cur then
+                    _, _, cur, mx = string.find(text, "Durability (%d+) / (%d+)")
+                    return tonumber(cur), tonumber(mx)
+                end
+            end
+        end
+    end
+    return nil, nil
+end
+
+---------------------------------------------------------------------------
+-- Check if Force Reactive Disk is equipped
+---------------------------------------------------------------------------
+local function IsFRDEquipped()
+    if ST.testMode then return true end
+    local link = GetInventoryItemLink("player", ST.SHIELD_SLOT)
+    if link and string.find(link, ST.FRD_NAME) then
+        return true
+    end
+    return false
+end
+
+---------------------------------------------------------------------------
+-- UI creation
+---------------------------------------------------------------------------
+local frame = CreateFrame("Frame", "ShieldTrackerFrame", UIParent)
+frame:SetWidth(160)
+frame:SetHeight(48)
+frame:SetPoint("CENTER", UIParent, "CENTER", 0, 200)
+frame:SetMovable(true)
+frame:EnableMouse(true)
+frame:SetClampedToScreen(true)
+frame:Hide()
+
+frame:SetBackdrop({
+    bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+    edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+    tile = true, tileSize = 16, edgeSize = 12,
+    insets = { left = 3, right = 3, top = 3, bottom = 3 },
+})
+frame:SetBackdropColor(0, 0, 0, 0.8)
+frame:SetBackdropBorderColor(0.6, 0.6, 0.6, 1)
+
+-- Drag handling
+frame:RegisterForDrag("LeftButton")
+frame:SetScript("OnDragStart", function()
+    if not ST.locked then
+        frame:StartMoving()
+    end
+end)
+frame:SetScript("OnDragStop", function()
+    frame:StopMovingOrSizing()
+    local _, _, _, x, y = frame:GetPoint(1)
+    ShieldTracker_Settings.posX = x
+    ShieldTracker_Settings.posY = y
+end)
+
+-- Title
+local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+title:SetPoint("TOP", frame, "TOP", 0, -5)
+title:SetText("FRD Durability")
+title:SetTextColor(1, 0.82, 0)
+
+-- Status bar background
+local barBg = frame:CreateTexture(nil, "BACKGROUND")
+barBg:SetTexture("Interface\\TargetingFrame\\UI-StatusBar")
+barBg:SetVertexColor(0.15, 0.15, 0.15, 1)
+barBg:SetPoint("TOPLEFT", frame, "TOPLEFT", 6, -18)
+barBg:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -6, 16)
+
+-- Status bar
+local bar = CreateFrame("StatusBar", "ShieldTrackerBar", frame)
+bar:SetPoint("TOPLEFT", frame, "TOPLEFT", 6, -18)
+bar:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -6, 16)
+bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+bar:SetStatusBarColor(0.0, 0.8, 0.0)
+bar:SetMinMaxValues(0, 1)
+bar:SetValue(1)
+
+-- Durability text
+local durText = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+durText:SetPoint("CENTER", bar, "CENTER", 0, 0)
+durText:SetText("0 / 0")
+
+-- Percentage text
+local pctText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+pctText:SetPoint("TOP", bar, "BOTTOM", 0, -2)
+pctText:SetText("100%")
+
+-- Warning flash state
+local flashState = 0
+local flashDir = 1
+local FLASH_SPEED = 2
+
+---------------------------------------------------------------------------
+-- Display update
+---------------------------------------------------------------------------
+local function UpdateDisplay()
+    local cur, mx
+    if ST.testMode then
+        cur, mx = ST.testDur, ST.testMax
+    else
+        cur, mx = ST.currentDur, ST.maxDur
+    end
+
+    if not cur or not mx or mx == 0 then
+        durText:SetText("? / ?")
+        pctText:SetText("?%")
+        bar:SetValue(0)
+        return
+    end
+
+    local pct = cur / mx
+    durText:SetText(cur .. " / " .. mx)
+    pctText:SetText(math.floor(pct * 100 + 0.5) .. "%")
+    bar:SetMinMaxValues(0, mx)
+    bar:SetValue(cur)
+
+    -- Color the bar based on percentage
+    local threshold = (ShieldTracker_Settings.warnThreshold or defaults.warnThreshold)
+    local warnPct = threshold / mx
+
+    if pct > 0.5 then
+        bar:SetStatusBarColor(0.0, 0.8, 0.0) -- green
+    elseif pct > warnPct then
+        bar:SetStatusBarColor(1.0, 0.8, 0.0) -- yellow
+    else
+        bar:SetStatusBarColor(1.0, 0.0, 0.0) -- red
+    end
+end
+
+---------------------------------------------------------------------------
+-- Warning flash via OnUpdate
+---------------------------------------------------------------------------
+frame:SetScript("OnUpdate", function()
+    local cur, mx
+    if ST.testMode then
+        cur, mx = ST.testDur, ST.testMax
+    else
+        cur, mx = ST.currentDur, ST.maxDur
+    end
+
+    if not cur or not mx or mx == 0 then return end
+
+    local threshold = ShieldTracker_Settings.warnThreshold or defaults.warnThreshold
+    if cur <= threshold then
+        flashState = flashState + arg1 * FLASH_SPEED * flashDir
+        if flashState >= 1 then
+            flashState = 1
+            flashDir = -1
+        elseif flashState <= 0.3 then
+            flashState = 0.3
+            flashDir = 1
+        end
+        frame:SetAlpha(flashState)
+    else
+        flashState = 0
+        flashDir = 1
+        frame:SetAlpha(1)
+    end
+end)
+
+---------------------------------------------------------------------------
+-- Rescan durability and refresh
+---------------------------------------------------------------------------
+local function RescanDurability()
+    if ST.testMode then
+        UpdateDisplay()
+        return
+    end
+
+    if not IsFRDEquipped() then
+        frame:Hide()
+        return
+    end
+
+    local cur, mx = ScanDurability()
+    if cur and mx then
+        ST.currentDur = cur
+        ST.maxDur = mx
+        UpdateDisplay()
+        frame:Show()
+    end
+end
+
+---------------------------------------------------------------------------
+-- Event frame
+---------------------------------------------------------------------------
+local eventFrame = CreateFrame("Frame", "ShieldTrackerEventFrame", UIParent)
+eventFrame:RegisterEvent("PLAYER_LOGIN")
+eventFrame:RegisterEvent("UNIT_INVENTORY_CHANGED")
+eventFrame:RegisterEvent("CHAT_MSG_SPELL_DAMAGESHIELDS_ON_SELF")
+
+-- Global event handler so it can be called from /script
+function ShieldTracker_OnEvent(event, a1, a2, a3, a4)
+    if event == "PLAYER_LOGIN" then
+        -- Load settings
+        if ShieldTracker_Settings.warnThreshold == nil then
+            ShieldTracker_Settings.warnThreshold = defaults.warnThreshold
+        end
+        if ShieldTracker_Settings.locked == nil then
+            ShieldTracker_Settings.locked = defaults.locked
+        end
+        ST.locked = ShieldTracker_Settings.locked
+
+        -- Restore scale
+        local scale = ShieldTracker_Settings.scale or defaults.scale
+        frame:SetScale(scale)
+
+        -- Restore position
+        if ShieldTracker_Settings.posX and ShieldTracker_Settings.posY then
+            frame:ClearAllPoints()
+            frame:SetPoint("CENTER", UIParent, "CENTER",
+                ShieldTracker_Settings.posX, ShieldTracker_Settings.posY)
+        end
+
+        -- Initial scan after a short delay (let UI settle)
+        local delayFrame = CreateFrame("Frame")
+        local elapsed = 0
+        delayFrame:SetScript("OnUpdate", function()
+            elapsed = elapsed + arg1
+            if elapsed > 1 then
+                delayFrame:SetScript("OnUpdate", nil)
+                RescanDurability()
+            end
+        end)
+
+        DEFAULT_CHAT_FRAME:AddMessage("|cff00ccffShieldTracker|r loaded. Type /shieldtracker for options.")
+
+    elseif event == "UNIT_INVENTORY_CHANGED" then
+        local unit = a1 or arg1
+        if unit == "player" then
+            RescanDurability()
+        end
+
+    elseif event == "CHAT_MSG_SPELL_DAMAGESHIELDS_ON_SELF" then
+        local msg = a1 or arg1
+        if msg and string.find(msg, "Force Reactive Disk") then
+            if ST.testMode then
+                -- Decrement test durability
+                ST.testDur = ST.testDur - 1
+                if ST.testDur < 0 then ST.testDur = 0 end
+                UpdateDisplay()
+            else
+                -- Small delay to let server update durability
+                local procDelay = CreateFrame("Frame")
+                local procElapsed = 0
+                procDelay:SetScript("OnUpdate", function()
+                    procElapsed = procElapsed + arg1
+                    if procElapsed > 0.2 then
+                        procDelay:SetScript("OnUpdate", nil)
+                        RescanDurability()
+                    end
+                end)
+            end
+        end
+    end
+end
+
+eventFrame:SetScript("OnEvent", function()
+    ShieldTracker_OnEvent(event, arg1, arg2, arg3, arg4)
+end)
+
+---------------------------------------------------------------------------
+-- Slash commands
+---------------------------------------------------------------------------
+SLASH_SHIELDTRACKER1 = "/shieldtracker"
+SLASH_SHIELDTRACKER2 = "/st"
+
+SlashCmdList["SHIELDTRACKER"] = function(msg)
+    msg = string.lower(msg or "")
+
+    if msg == "show" then
+        if frame:IsVisible() then
+            frame:Hide()
+            DEFAULT_CHAT_FRAME:AddMessage("|cff00ccffShieldTracker|r: Frame hidden.")
+        else
+            RescanDurability()
+            frame:Show()
+            DEFAULT_CHAT_FRAME:AddMessage("|cff00ccffShieldTracker|r: Frame shown.")
+        end
+
+    elseif msg == "lock" then
+        ST.locked = true
+        ShieldTracker_Settings.locked = true
+        DEFAULT_CHAT_FRAME:AddMessage("|cff00ccffShieldTracker|r: Frame locked.")
+
+    elseif msg == "unlock" then
+        ST.locked = false
+        ShieldTracker_Settings.locked = false
+        DEFAULT_CHAT_FRAME:AddMessage("|cff00ccffShieldTracker|r: Frame unlocked. Drag to move.")
+
+    elseif msg == "test" then
+        if ST.testMode then
+            ST.testMode = false
+            frame:Hide()
+            DEFAULT_CHAT_FRAME:AddMessage("|cff00ccffShieldTracker|r: Test mode |cffff0000OFF|r.")
+            RescanDurability() -- re-check real state
+        else
+            ST.testMode = true
+            ST.testDur = 47
+            ST.testMax = 50
+            frame:Show()
+            UpdateDisplay()
+            DEFAULT_CHAT_FRAME:AddMessage("|cff00ccffShieldTracker|r: Test mode |cff00ff00ON|r (47/50). Use '/st testproc' to simulate procs.")
+        end
+
+    elseif msg == "testproc" then
+        if not ST.testMode then
+            DEFAULT_CHAT_FRAME:AddMessage("|cff00ccffShieldTracker|r: Enable test mode first with '/st test'.")
+            return
+        end
+        ShieldTracker_OnEvent("CHAT_MSG_SPELL_DAMAGESHIELDS_ON_SELF",
+            "Your Force Reactive Disk hits Mob for 10 Nature damage.")
+        DEFAULT_CHAT_FRAME:AddMessage("|cff00ccffShieldTracker|r: Simulated proc. Durability: " .. ST.testDur .. "/" .. ST.testMax)
+
+    elseif msg == "testreset" then
+        if not ST.testMode then
+            DEFAULT_CHAT_FRAME:AddMessage("|cff00ccffShieldTracker|r: Enable test mode first with '/st test'.")
+            return
+        end
+        ST.testDur = ST.testMax
+        UpdateDisplay()
+        DEFAULT_CHAT_FRAME:AddMessage("|cff00ccffShieldTracker|r: Test durability reset to " .. ST.testDur .. "/" .. ST.testMax .. ".")
+
+    elseif msg == "testsim" then
+        if not ST.testMode then
+            DEFAULT_CHAT_FRAME:AddMessage("|cff00ccffShieldTracker|r: Enable test mode first with '/st test'.")
+            return
+        end
+        if ST.simRunning then
+            ST.simRunning = false
+            DEFAULT_CHAT_FRAME:AddMessage("|cff00ccffShieldTracker|r: Simulation stopped.")
+            return
+        end
+        ST.simRunning = true
+        local simFrame = CreateFrame("Frame")
+        local simElapsed = 0
+        simFrame:SetScript("OnUpdate", function()
+            if not ST.simRunning or not ST.testMode or ST.testDur <= 0 then
+                ST.simRunning = false
+                simFrame:SetScript("OnUpdate", nil)
+                DEFAULT_CHAT_FRAME:AddMessage("|cff00ccffShieldTracker|r: Simulation finished.")
+                return
+            end
+            simElapsed = simElapsed + arg1
+            if simElapsed >= 1 then
+                simElapsed = 0
+                ShieldTracker_OnEvent("CHAT_MSG_SPELL_DAMAGESHIELDS_ON_SELF",
+                    "Your Force Reactive Disk hits Mob for 10 Nature damage.")
+            end
+        end)
+        DEFAULT_CHAT_FRAME:AddMessage("|cff00ccffShieldTracker|r: Simulation running (1 proc/sec). Type '/st testsim' to stop.")
+
+    elseif string.find(msg, "^warn%s*(%d+)") then
+        local _, _, val = string.find(msg, "^warn%s*(%d+)")
+        val = tonumber(val)
+        if val and val >= 0 then
+            ShieldTracker_Settings.warnThreshold = val
+            DEFAULT_CHAT_FRAME:AddMessage("|cff00ccffShieldTracker|r: Warning threshold set to " .. val .. ".")
+            UpdateDisplay()
+        else
+            DEFAULT_CHAT_FRAME:AddMessage("|cff00ccffShieldTracker|r: Usage: /st warn <number>")
+        end
+
+    elseif string.find(msg, "^scale%s*(.+)") then
+        local _, _, val = string.find(msg, "^scale%s*(.+)")
+        val = tonumber(val)
+        if val and val >= 0.5 and val <= 2.0 then
+            ShieldTracker_Settings.scale = val
+            frame:SetScale(val)
+            DEFAULT_CHAT_FRAME:AddMessage("|cff00ccffShieldTracker|r: Scale set to " .. val .. ".")
+        else
+            DEFAULT_CHAT_FRAME:AddMessage("|cff00ccffShieldTracker|r: Usage: /st scale <0.5-2.0>")
+        end
+
+    elseif msg == "status" then
+        local mode = ST.testMode and "TEST" or "LIVE"
+        local lockStr = ST.locked and "locked" or "unlocked"
+        local equipped = IsFRDEquipped() and "yes" or "no"
+        DEFAULT_CHAT_FRAME:AddMessage("|cff00ccffShieldTracker|r Status:")
+        DEFAULT_CHAT_FRAME:AddMessage("  Mode: " .. mode)
+        DEFAULT_CHAT_FRAME:AddMessage("  FRD equipped: " .. equipped)
+        DEFAULT_CHAT_FRAME:AddMessage("  Frame: " .. lockStr)
+        DEFAULT_CHAT_FRAME:AddMessage("  Warning threshold: " .. (ShieldTracker_Settings.warnThreshold or defaults.warnThreshold))
+        DEFAULT_CHAT_FRAME:AddMessage("  Scale: " .. (ShieldTracker_Settings.scale or defaults.scale))
+        if ST.testMode then
+            DEFAULT_CHAT_FRAME:AddMessage("  Test durability: " .. ST.testDur .. "/" .. ST.testMax)
+        elseif ST.currentDur and ST.maxDur and ST.maxDur > 0 then
+            DEFAULT_CHAT_FRAME:AddMessage("  Durability: " .. ST.currentDur .. "/" .. ST.maxDur)
+        end
+
+    elseif msg == "reset" then
+        frame:ClearAllPoints()
+        frame:SetPoint("CENTER", UIParent, "CENTER", 0, 200)
+        ShieldTracker_Settings.posX = nil
+        ShieldTracker_Settings.posY = nil
+        DEFAULT_CHAT_FRAME:AddMessage("|cff00ccffShieldTracker|r: Position reset to center.")
+
+    else
+        DEFAULT_CHAT_FRAME:AddMessage("|cff00ccffShieldTracker|r commands:")
+        DEFAULT_CHAT_FRAME:AddMessage("  /st show     - Toggle frame visibility")
+        DEFAULT_CHAT_FRAME:AddMessage("  /st lock     - Lock frame position")
+        DEFAULT_CHAT_FRAME:AddMessage("  /st unlock   - Unlock frame (drag to move)")
+        DEFAULT_CHAT_FRAME:AddMessage("  /st reset    - Reset frame position")
+        DEFAULT_CHAT_FRAME:AddMessage("  /st warn <n>   - Set low durability warning threshold")
+        DEFAULT_CHAT_FRAME:AddMessage("  /st scale <n>  - Set frame scale (0.5-2.0)")
+        DEFAULT_CHAT_FRAME:AddMessage("  /st test     - Toggle test mode (fake 47/50)")
+        DEFAULT_CHAT_FRAME:AddMessage("  /st testproc  - Simulate a single shield proc")
+        DEFAULT_CHAT_FRAME:AddMessage("  /st testreset - Reset test durability to full")
+        DEFAULT_CHAT_FRAME:AddMessage("  /st testsim   - Run/stop auto procs (1/sec)")
+        DEFAULT_CHAT_FRAME:AddMessage("  /st status   - Show current status")
+    end
+end
