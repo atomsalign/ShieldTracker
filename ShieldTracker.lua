@@ -1,4 +1,4 @@
--- ShieldTracker: Force Reactive Disk durability tracker for Turtle WoW (1.12)
+-- ShieldTracker: Force Reactive Disk durability tracker for 1.12
 
 -- Saved variables (per character)
 ShieldTracker_Settings = ShieldTracker_Settings or {}
