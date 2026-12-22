@@ -1,65 +1,42 @@
 # ShieldTracker
 
-A Turtle WoW (1.12) addon that tracks the durability of the **Force Reactive Disk**, the engineering shield that loses durability each time it procs damage on attackers.
+## Changes in this fork
 
-## How it works
+- The frame stays where you put it after login. It used to jump to the bottom right corner.
+- Durability updates faster. The addon rescans 0.15, 0.5 and 1.2 seconds after each proc, listens to more combat log events and checks once per second in combat.
+- Low durability warning, 15 percent by default. The border and bar pulse red, with one chat line and one sound. Set it with `/st warn 15%` or `/st warn 10`, toggle the sound with `/st sound`.
+- `/st help` lists every command.
 
-- Uses tooltip scanning to read exact durability values (slot 17 = off-hand/shield)
-- Detects FRD procs via the `CHAT_MSG_SPELL_DAMAGESHIELDS_ON_SELF` combat log event
-- Detects equip/unequip via `UNIT_INVENTORY_CHANGED`
-- Automatically shows when the FRD is equipped, hides when it's not
-- Flashes red when durability drops below the warning threshold
 
-## Installation
+Tracks the durability of your **Force Reactive Disk** (Turtle WoW / 1.12) and warns you before it breaks.
 
-Copy or symlink the `ShieldTracker` folder into your `Interface/AddOns/` directory:
+The frame appears automatically when the disk is equipped. Type `/st help` in game for this list.
 
-```
-mklink /d "C:\path\to\turtlewow\Interface\AddOns\ShieldTracker" "C:\path\to\ShieldTracker"
-```
-
-## Commands
-
-| Command | Description |
+## Frame
+| Command | What it does |
 |---|---|
-| `/st` | Show all commands |
-| `/st show` | Toggle frame visibility |
-| `/st lock` | Lock frame position |
-| `/st unlock` | Unlock frame (drag to move) |
-| `/st reset` | Reset frame position to center |
-| `/st warn <n>` | Set low durability warning threshold |
-| `/st scale <n>` | Set frame scale (0.5 - 2.0) |
-| `/st status` | Show current status |
+| `/st show` | Show or hide the frame |
+| `/st unlock` | Allow dragging the frame |
+| `/st lock` | Lock the frame in place |
+| `/st reset` | Move the frame back to the centre |
+| `/st scale <0.5-2.0>` | Frame size, e.g. `/st scale 1.2` |
 
-### Test / Debug Commands
-
-These commands let you test the UI without having the FRD equipped.
-
-| Command | Description |
+## Low durability warning
+| Command | What it does |
 |---|---|
-| `/st test` | Toggle test mode (starts at 47/50) |
-| `/st testproc` | Simulate a single shield proc (-1 durability) |
-| `/st testreset` | Reset test durability back to full |
-| `/st testsim` | Start/stop automatic procs (1 per second) |
+| `/st warn <n>%` | Warn at a percentage, e.g. `/st warn 15%` (default) |
+| `/st warn <n>` | Warn at durability points, e.g. `/st warn 10` |
+| `/st sound` | Turn the warning sound on/off |
 
-You can also simulate procs directly via `/script`:
+When durability is low, the border and bar pulse red, and you get one chat message and one sound.
 
-```lua
-ShieldTracker_OnEvent("CHAT_MSG_SPELL_DAMAGESHIELDS_ON_SELF", "Your Force Reactive Disk hits Mob for 10 Nature damage.")
-```
+## Info & testing
+| Command | What it does |
+|---|---|
+| `/st status` | Show current settings and durability |
+| `/st test` | Toggle test mode (fake 47/50 durability) |
+| `/st testproc` | Simulate one shield proc |
+| `/st testsim` | Start/stop simulated procs (1 per second) |
+| `/st testreset` | Refill test durability |
 
-## Settings
-
-All settings are saved per-character and persist across sessions:
-
-- Frame position
-- Lock/unlock state
-- Warning threshold (default: 10)
-- Frame scale (default: 1.0)
-
-## Technical Notes
-
-- No external libraries required (no Ace, no LibStub)
-- Single `.lua` file addon
-- Uses a hidden `GameTooltip` for durability scanning since `GetInventoryItemDurability()` is not available in Turtle WoW
-- Verifies the equipped item via `GetInventoryItemLink()` before scanning
+`/shieldtracker` works as an alias for `/st`. Position, scale and warning settings are saved per character.
