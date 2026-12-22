@@ -8,7 +8,7 @@
 - `/st help` lists every command.
 
 
-Tracks the durability of your **Force Reactive Disk** (Turtle WoW / 1.12) and warns you before it breaks.
+Tracks the durability of your **Force Reactive Disk** (1.12) and warns you before it breaks.
 
 The frame appears automatically when the disk is equipped. Type `/st help` in game for this list.
 
