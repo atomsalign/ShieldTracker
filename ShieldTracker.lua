@@ -1,4 +1,4 @@
--- ShieldTracker: Force Reactive Disk durability tracker for 1.12
+-- ShieldTracker: Force Reactive Disk durability tracker for 1.12.1
 
 -- Saved variables (per character)
 ShieldTracker_Settings = ShieldTracker_Settings or {}
