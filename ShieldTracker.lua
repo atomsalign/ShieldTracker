@@ -225,14 +225,20 @@ frame:SetScript("OnUpdate", function()
     wasLow = low
 
     if low then
-        pulseT = pulseT + arg1
+        pulseT = pulseT + (arg1 or 0)
         -- 0..1..0 smooth wave, period ~1.6s
         local w = (math.sin(pulseT * 3.9) + 1) / 2
-        frame:SetBackdropBorderColor(0.6 + 0.4 * w, 0.6 - 0.5 * w, 0.6 - 0.5 * w, 1)
-        bar:SetStatusBarColor(1.0, 0.15 * (1 - w), 0.0)
+        -- FIX: the old pulse only shifted the bar between two near-identical
+        -- reds, so it looked static. Now three parts pulse together:
+        -- border grey <-> bright red, background black <-> dark red,
+        -- bar dark red <-> bright red.
+        frame:SetBackdropBorderColor(0.6 + 0.4 * w, 0.6 - 0.6 * w, 0.6 - 0.6 * w, 1)
+        frame:SetBackdropColor(0.45 * w, 0, 0, 0.8)
+        bar:SetStatusBarColor(0.45 + 0.55 * w, 0, 0)
     elseif pulseT ~= 0 then
         pulseT = 0
         frame:SetBackdropBorderColor(0.6, 0.6, 0.6, 1)
+        frame:SetBackdropColor(0, 0, 0, 0.8)
         UpdateDisplay() -- restore normal bar colour
     end
 end)
