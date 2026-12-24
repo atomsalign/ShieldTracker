@@ -1,5 +1,9 @@
 # ShieldTracker
 
+## 1.14.2 support is experimental
+
+This addon now loads on the 1.14.2 client. The author has not tested it in game on that client yet. Expect bugs. Report them on GitHub or Discord, with the error text or a screenshot. Type `/console scriptErrors 1` to show errors.
+
 ## Changes in this fork
 
 - The frame stays where you put it after login. It used to jump to the bottom right corner.
