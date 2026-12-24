@@ -1,5 +1,7 @@
 -- ShieldTracker: Force Reactive Disk durability tracker for 1.12.1
 
+if ShieldTracker_Classic then setfenv(1, ShieldTracker_Classic) end   -- newer clients, see Classic.lua
+
 -- Saved variables (per character)
 ShieldTracker_Settings = ShieldTracker_Settings or {}
 
@@ -38,6 +40,11 @@ end
 local function ScanDurability()
     if ST.testMode then
         return ST.testDur, ST.testMax
+    end
+
+    -- newer clients give the durability directly
+    if CLASSIC_CLIENT then
+        return GetInventoryItemDurability(ST.SHIELD_SLOT)
     end
 
     CreateScanTooltip()

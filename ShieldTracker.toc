@@ -2,6 +2,6 @@
 ## Title: |r|cffff7d0aShield|r|cffbbbbbbTracker|r
 ## Notes: Tracks durability of Force Reactive Disk via tooltip scanning
 ## Author: Chrvasq, Monza
-## Version: 1.0.2
+## Version: 1.1.0
 ## SavedVariablesPerCharacter: ShieldTracker_Settings
 ShieldTracker.lua
